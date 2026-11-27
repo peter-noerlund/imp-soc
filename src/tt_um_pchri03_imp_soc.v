@@ -17,7 +17,7 @@ module tt_um_pchri03_imp_soc
     assign uio_oe[3] = 1'b1;        // SCK
     assign uio_oe[7:6] = 2'b11;     // CS2 + CS3
 
-    soc #(.DEBUG(0)) soc(
+    soc #(.ENABLE_MUL16(1), .DEBUG(0)) soc(
         .clk(clk),
         .rst(!rst_n),
 

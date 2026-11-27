@@ -4,6 +4,7 @@ module cpu
     #(
         parameter [0:0] ENABLE_4BIT=1,
         parameter [0:0] ENABLE_COMPRESSED=0,
+        parameter [0:0] ENABLE_MUL16=0,
         parameter [0:0] DEBUG=1
     )
     (
@@ -72,11 +73,8 @@ module cpu
     assign wb_cti = 3'b000;
     assign wb_bte = 2'b00;
     assign wb_cyc = wb_stb;
-
-    assign ext_ready = 1'b0;
-    assign ext_rd = 32'h00000000;
     
-    serv_top #(.WITH_CSR(1), .W(W), .RESET_PC(32'h00000000), .COMPRESSED(ENABLE_COMPRESSED), .DEBUG(DEBUG)) serv(
+    serv_top #(.WITH_CSR(1), .W(W), .RESET_PC(32'h00000000), .COMPRESSED(ENABLE_COMPRESSED), .MDU(ENABLE_MUL16), .DEBUG(DEBUG)) serv(
         .clk(clk),
         .i_rst(rst),
         .i_timer_irq(irq),
@@ -164,5 +162,23 @@ module cpu
         .i_wb_mem_ack(wb_ack | wb_rty | wb_err)
     );
 
-    wire _unused = &{ext_funct3, ext_rs1, ext_rs2, mdu_valid};
+    generate
+        if (ENABLE_MUL16) begin: gen_mul16
+            mul16 mul16(
+                .clk(clk),
+                .rst(rst),
+                .ext_valid(mdu_valid),
+                .ext_funct3(ext_funct3),
+                .ext_rs1(ext_rs1),
+                .ext_rs2(ext_rs2),
+                .ext_ready(ext_ready),
+                .ext_rd(ext_rd)
+            );
+        end else begin: gen_no_mul16
+            assign ext_ready = 1'b0;
+            assign ext_rd = 32'h00000000;
+            wire _unused = &{ext_funct3, ext_rs1, ext_rs2, mdu_valid};
+        end
+    endgenerate
+
 endmodule

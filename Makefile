@@ -3,6 +3,7 @@ VERILOG_SOURCES=\
 	src/cpu.sv \
 	src/input_device.sv \
 	src/memory_device.sv \
+    src/mul16.sv \
 	src/register_file.sv \
 	src/serv/rtl/serv_alu.v \
 	src/serv/rtl/serv_bufreg.v \

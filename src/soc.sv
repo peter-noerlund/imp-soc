@@ -2,6 +2,7 @@
 
 module soc
     #(
+        parameter int ENABLE_MUL16=0,
         parameter int DEBUG=0
     )
     (
@@ -115,7 +116,7 @@ module soc
 
     wire irq;
 
-    cpu #(.DEBUG(DEBUG)) cpu(
+    cpu #(.ENABLE_MUL16(ENABLE_MUL16), .DEBUG(DEBUG)) cpu(
         .clk(clk),
         .rst(rst),
 

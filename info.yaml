@@ -22,6 +22,7 @@ project:
     - cpu.sv
     - input_device.sv
     - memory_device.sv
+    - mul16.sv
     - register_file.sv
     - serv/rtl/serv_aligner.v
     - serv/rtl/serv_alu.v
