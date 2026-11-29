@@ -50,7 +50,6 @@ module memory_device
     // Wishbone signals
     bit [31:0] rdt;
     bit ack;
-    bit prev_ss;
     wire sample_sck_value;
     wire extra_wait_state;
 
