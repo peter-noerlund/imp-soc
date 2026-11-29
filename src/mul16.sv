@@ -23,12 +23,13 @@ module mul16
     wire [16:0] multiplicand;
     wire [16:0] sum;
     wire multiplier0;
+    wire signed_mul = ext_funct3[0];
 
     assign src1 = ext_rs1[15:0];
     assign src2 = ext_rs2[15:0];
 
-    assign multiplicand = {1'b0, src1};
-    assign product = {1'b0, buffer[31:16]};
+    assign multiplicand = {signed_mul ? src1[15] : 1'b0, src1};
+    assign product = {signed_mul ? buffer[31] : 1'b0, buffer[31:16]};
     assign multiplier0 = buffer[0];
 
     assign sum = product + multiplicand;
@@ -55,7 +56,7 @@ module mul16
     always_ff @ (posedge clk) begin
         if (!ready) begin
             if (cnt == 4'd0 && ext_valid) begin
-                buffer <= {1'b0, {src2[0] ? src1 : 16'd0}, src2[15:1]};
+                buffer <= {src2[0] ? multiplicand : 17'd0, src2[15:1]};
             end else begin
                 buffer <= {multiplier0 ? sum : product, buffer[15:1]};
             end
