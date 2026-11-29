@@ -2,7 +2,8 @@
 
 module soc
     #(
-        parameter int DEBUG=0
+        parameter [0:0] ENABLE_DELAY=0,
+        parameter [0:0] DEBUG=0
     )
     (
         input wire clk,
@@ -174,7 +175,7 @@ module soc
         .wb_vga_rdt(wb_cpu_vga_rdt)
     );
 
-    memory_device memory_device(
+    memory_device #(.ENABLE_DELAY(ENABLE_DELAY)) memory_device(
         .clk(clk),
         .rst(rst),
 
