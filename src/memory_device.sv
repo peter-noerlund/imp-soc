@@ -50,6 +50,7 @@ module memory_device
     // Wishbone signals
     bit [31:0] rdt;
     bit ack;
+    bit prev_ss;
     wire sample_sck_value;
     wire extra_wait_state;
 
@@ -64,6 +65,7 @@ module memory_device
     bit [3:0] sio_out;
     bit sio_oe_write;
     bit ss_n;
+    bit prev_ss_n;
 
     // Other
     bit [4:0] state;
@@ -127,6 +129,10 @@ module memory_device
     endgenerate
 
     always_ff @ (posedge clk) begin
+        prev_ss_n <= ss_n;
+    end
+
+    always_ff @ (posedge clk) begin
         if (rst || !wb_cyc || !wb_stb) begin
             state <= 5'd0;
 
@@ -141,7 +147,7 @@ module memory_device
             end
 
             case (state)
-                5'd0: begin
+                5'd0: if (ss_n && prev_ss_n) begin
                     ss_n <= 1'b0;
                     sio_oe_write <= 1'b1;
                     sio_out <= is_flash ? wb_effective_adr[23:20] : command[7:4];
