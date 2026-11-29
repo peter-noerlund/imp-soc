@@ -12,6 +12,7 @@ PROJECT_SOURCES = \
 				  cpu.sv \
 				  input_device.sv \
 				  memory_device.sv \
+				  mul16.sv \
 				  register_file.sv \
 				  serv/rtl/serv_aligner.v \
 				  serv/rtl/serv_alu.v \
@@ -63,7 +64,7 @@ endif
 COMPILE_ARGS 		+= -I$(SRC_DIR)
 
 # Include the testbench sources:
-VERILOG_SOURCES += $(PWD)/tb.v
+VERILOG_SOURCES += $(CURDIR)/tb.v
 TOPLEVEL = tb
 
 # List test modules to run, separated by commas and without the .py suffix:
