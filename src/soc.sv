@@ -2,7 +2,7 @@
 
 module soc
     #(
-        parameter [0:0] ENABLE_MUL=0,
+        parameter [0:0] ENABLE_MUL16=0,
         parameter [0:0] ENABLE_SPI_DELAY_CONFIG=0,
         parameter [1:0] SPI_DELAY=2'b00,
         parameter [0:0] DEBUG=0

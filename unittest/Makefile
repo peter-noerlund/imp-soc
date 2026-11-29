@@ -1,4 +1,4 @@
-all: audio_device timer_device write_aligner memory_device register_file cpu vga_timing vga_device soc
+all: audio_device timer_device write_aligner memory_device register_file mul16 cpu vga_timing vga_device soc
 
 audio_device:
 	$(MAKE) -C audio_device
@@ -8,6 +8,9 @@ cpu:
 
 memory_device:
 	$(MAKE) -C memory_device
+
+mul16:
+	$(MAKE) -C mul16
 
 register_file:
 	$(MAKE) -C register_file
@@ -27,4 +30,4 @@ vga_timing:
 write_aligner:
 	$(MAKE) -C write_aligner
 
-.PHONY: audio_device cpu memory_device register_file soc timer_device vga_device vga_timing
+.PHONY: audio_device cpu memory_device mul16 register_file soc timer_device vga_device vga_timing
