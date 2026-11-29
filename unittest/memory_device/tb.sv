@@ -28,16 +28,25 @@ module tb
         //! @end
 
         output wire spi_flash_ss_n,
-        output wire spi_psram_ss_n
+        output wire spi_psram_ss_n,
+
+        input wire [1:0] delay
     );
 
-    bit [3:0] sio_in;
+    bit [3:0] sio_in_buf0;
+    bit [3:0] sio_in_buf1;
+    bit [3:0] sio_in_buf2;
+    wire [3:0] sio_in;
+
+    assign sio_in = delay == 2'd0 ? spi_sio_in : sio_in_buf0;
 
     always_ff @ (posedge clk) begin
-        sio_in <= spi_sio_in;
+        sio_in_buf0 = delay == 2'd1 ? spi_sio_in : sio_in_buf1;
+        sio_in_buf1 = delay == 2'd2 ? spi_sio_in : sio_in_buf2;
+        sio_in_buf2 = spi_sio_in;
     end
 
-    memory_device #(.ENABLE_DELAY_CONFIG(0), .DELAY(2'b00)) memory_device(
+    memory_device #(.ENABLE_DELAY_CONFIG(1)) memory_device(
         .clk(clk),
         .rst(rst),
         .wb_cyc(wb_cyc),
