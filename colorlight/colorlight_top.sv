@@ -29,6 +29,7 @@ module colorlight_top
     wire [3:0] spi_sio_in;
     wire spi_flash_ss_n;
     wire spi_psram_ss_n;
+    bit [3:0] sio_in;
 
     // Audio
     wire audio_out;
@@ -57,6 +58,10 @@ module colorlight_top
     assign spi_sio_in = {p3_pmod2_in[5:4], p3_pmod2_in[2:1]};
 
     assign LED = rst;
+
+    always_ff @ (posedge clk) begin
+        sio_in <= spi_sio_in;
+    end
 
     pll pll(
         .clkin(clk25),
@@ -90,7 +95,7 @@ module colorlight_top
         .spi_sck(spi_sck),
         .spi_sio_out(spi_sio_out),
         .spi_sio_oe(spi_sio_oe),
-        .spi_sio_in(spi_sio_in),
+        .spi_sio_in(sio_in),
         .spi_flash_ss_n(spi_flash_ss_n),
         .spi_psram_ss_n(spi_psram_ss_n),
 
