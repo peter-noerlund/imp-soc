@@ -23,15 +23,12 @@ module mul16
     wire [16:0] multiplicand;
     wire [16:0] sum;
     wire multiplier0;
-    wire signed_multiplicand;
-
-    assign signed_multiplicand = ext_funct3[0];
 
     assign src1 = ext_rs1[15:0];
     assign src2 = ext_rs2[15:0];
 
     assign multiplicand = {1'b0, src1};
-    assign product = {signed_multiplicand ? buffer[31] : 1'b0, buffer[31:16]};
+    assign product = {1'b0, buffer[31:16]};
     assign multiplier0 = buffer[0];
 
     assign sum = product + multiplicand;
@@ -48,18 +45,22 @@ module mul16
     end
 
     always_ff @ (posedge clk) begin
-        if (~rst & ext_valid & ~ready) begin
-            if (cnt == 4'd0) begin
-                buffer <= {src1[0] == 1'b1 ? {signed_multiplicand ? src2[15] : 1'b0, src2} : 17'd0, src1[15:1]};
+        if (rst | ~ext_valid) begin
+            ready <= 1'b0;
+        end else if (cnt == 4'd15) begin
+            ready <= 1'b1;
+        end
+    end
+
+    always_ff @ (posedge clk) begin
+        if (!ready) begin
+            if (cnt == 4'd0 && ext_valid) begin
+                buffer <= {1'b0, {src2[0] ? src1 : 16'd0}, src2[15:1]};
             end else begin
                 buffer <= {multiplier0 ? sum : product, buffer[15:1]};
             end
         end
     end
 
-    always_ff @ (posedge clk) begin
-        ready <= ~rst & ~ready & ext_valid & cnt == 4'd15;
-    end
-
-    wire _unused = &{ext_funct3[2:1], ext_rs1[31:16], ext_rs2[31:16]};
+    wire _unused = &{ext_funct3, ext_rs1[31:16], ext_rs2[31:16]};
 endmodule
