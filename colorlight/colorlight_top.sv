@@ -77,7 +77,7 @@ module colorlight_top
         .I(p3_pmod2_out)
     );
 
-    soc #(.DEBUG(0)) soc(
+    soc #(.ENABLE_SPI_DELAY_CONFIG(0), .SPI_DELAY(2'b01), .DEBUG(0)) soc(
         .clk(clk),
         .rst(rst),
 

@@ -37,7 +37,7 @@ module tb
         sio_in <= spi_sio_in;
     end
 
-    memory_device #(.ENABLE_DELAY(1)) memory_device(
+    memory_device #(.ENABLE_DELAY_CONFIG(0), .DELAY(2'b00)) memory_device(
         .clk(clk),
         .rst(rst),
         .wb_cyc(wb_cyc),

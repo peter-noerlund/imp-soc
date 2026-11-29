@@ -3,24 +3,14 @@
 /**
  * QSPI memory controller
  *
- * Exposes a QSPI-driven flash and PSRAM via a Wishbone bus.
- *
- * The first 16MB goes to the flash which is expected to be put in to continous fast quad read.
- * The next 8MB goes to the first PSRAM which is expected to be set in QPI mode.
- *
- * We are expected to run at 65 MHz, which has a cycle time of 15.38 ns, but the mux have a roundtrip at
- * around 20 ns, which shifts input data a whole cycle. so the controller defaults to a cycle delay
- *
- * Since it is inexact and might vary from mux position etc., it setting a delay adjustment on spi_sio_in[1:0]
- * while rst is asserted.
- *
- * 2'b11 = -1 = Remove delay
- * 2'b00 =  0 = Keep delay
- * 2'b01 =  1 = Add an additional delay
+ * Flash latches out data < 6 ns after negative edge of SCK
+ * PSRAM latches out data 2 - 5.5 ns after negative edge of SCK
+ * Mux round trip latency on TT 3.5 was ~20 ns, but future version may vary
  */
 module memory_device
     #(
-        parameter [0:0] ENABLE_DELAY=0
+        parameter [0:0] ENABLE_DELAY_CONFIG=0,
+        parameter [1:0] DELAY=2'b00
     )
     (
         input wire clk,
@@ -52,193 +42,56 @@ module memory_device
         output wire spi_psram_ss_n
     );
 
+    localparam [2:0] CTI_CLASSIC = 3'b000;
     localparam [2:0] CTI_INCREMENT = 3'b010;
+
     localparam [1:0] BTE_LINEAR = 2'b00;
 
-    localparam [3:0] STATE_IDLE     = 4'd0;
-    localparam [3:0] STATE_CMD      = 4'd1;
-    localparam [3:0] STATE_ADDR0    = 4'd2;
-    localparam [3:0] STATE_ADDR1    = 4'd3;
-    localparam [3:0] STATE_ADDR2    = 4'd4;
-    localparam [3:0] STATE_MODE     = 4'd5;
-    localparam [3:0] STATE_WAIT0    = 4'd6;
-    localparam [3:0] STATE_WAIT1    = 4'd7;
-    localparam [3:0] STATE_DATA0    = 4'd8;         // 1000
-    localparam [3:0] STATE_DATA1    = 4'd9;         // 1001
-    localparam [3:0] STATE_DATA2    = 4'd10;        // 1010
-    localparam [3:0] STATE_DATA3    = 4'd11;        // 1011
-    localparam [3:0] STATE_DELAY    = 4'd15;        // 1111
-
-    bit [3:0] next_state;
-    bit [3:0] state;
-    bit [1:0] cnt;
-    bit [1:0] delay;
-    
-    bit ss_n;
-    bit [3:0] dout;
-    bit oe;
-
-    bit ack;
+    // Wishbone signals
     bit [31:0] rdt;
-
-    wire add_delay = ~delay[1];
-    wire sample_pos_edge = delay[0];
-    wire [7:0] next_output_byte;
-    wire is_flash = ~wb_adr[24];
-    wire is_last = &{cnt};
-    wire is_mid = cnt[0] & ~cnt[1];
-    wire is_burst = wb_effective_cti == CTI_INCREMENT && wb_effective_bte == BTE_LINEAR;
-    wire is_delay_state = state == STATE_DELAY;
-    wire is_data_state = state[3] & ~state[2];
-    wire should_read = cnt[0] == sample_pos_edge;
-    wire [1:0] byte_idx = state[1:0];
-    wire nibble_idx = cnt[1];
+    bit ack;
+    wire sample_sck_value;
+    wire extra_wait_state;
 
     wire [23:0] wb_effective_adr;
     wire [3:0] wb_effective_sel;
     wire [2:0] wb_effective_cti;
     wire [1:0] wb_effective_bte;
     wire [31:0] wb_effective_dat;
-    
-    wire is_1byte = wb_we & (wb_effective_sel[1] == 1'b0);
-    wire is_2byte = wb_we & (wb_effective_sel[2] == 1'b0);
 
-    assign wb_ack = ack & wb_cyc & wb_stb;
-    assign wb_err = 1'b0;
+    // SPI signals
+    bit sck;
+    bit [3:0] sio_out;
+    bit sio_oe_write;
+    bit ss_n;
+
+    // Other
+    bit [4:0] state;
+
+    wire [7:0] command;
+    wire [7:0] read_command;
+    wire [7:0] write_command;
+    wire is_flash = ~wb_adr[24];
+    wire skip_command = is_flash;
+    wire skip_wait = ~is_flash & wb_we;
+    wire skip_mode = ~is_flash & ~wb_we;
+    wire skip_delay = ~extra_wait_state;
+    wire is_burst = wb_effective_cti == CTI_INCREMENT && wb_effective_bte == BTE_LINEAR;
+
+    assign wb_ack = ack && !rst && wb_cyc && wb_stb;
     assign wb_rty = 1'b0;
+    assign wb_err = 1'b0;
     assign wb_rdt = rdt;
 
-    assign spi_sck = cnt[0];
+    assign spi_sck = sck;
+    assign spi_sio_out = sio_out;
+    assign spi_sio_oe = {sio_oe_write, sio_oe_write, sio_oe_write, sio_oe_write};
     assign spi_flash_ss_n = ss_n | ~is_flash;
     assign spi_psram_ss_n = ss_n | is_flash;
-    assign spi_sio_oe = {oe, oe, oe, oe};
-    assign spi_sio_out = dout;
 
-    // Delay config
-
-    generate
-        if(ENABLE_DELAY) begin: gen_delay
-            always_ff @ (posedge clk) begin
-                // We configure the delay at reset
-                if (rst) begin
-                    delay <= spi_sio_in[1:0];
-               end
-            end
-        end else begin: gen_no_delay
-            always_comb begin
-                delay = 2'b11;
-            end
-        end
-    endgenerate
-
-    // Counter
-
-    always_ff @ (posedge clk) begin
-        if (rst | ~wb_stb | ~wb_cyc | state == STATE_IDLE) begin
-            cnt <= 2'd0;
-        end else begin
-            cnt[0] <= ~cnt[0];
-            cnt[1] <= (cnt[1] ^ cnt[0]) & ~is_delay_state;
-        end
-    end
-
-    // State machine
-
-    always_comb begin
-        next_state = state;
-
-        case (state)
-            STATE_IDLE:     next_state = (wb_cyc & wb_stb & ~ack) ? (is_flash ? STATE_ADDR0 : STATE_CMD) : STATE_IDLE;
-            STATE_CMD:      if (is_last) next_state = STATE_ADDR0;
-            STATE_ADDR0:    if (is_last) next_state = STATE_ADDR1;
-            STATE_ADDR1:    if (is_last) next_state = STATE_ADDR2;
-            STATE_ADDR2:    if (is_last) next_state = is_flash ? STATE_MODE : wb_we ? STATE_DATA0 : STATE_WAIT0;
-            STATE_MODE:     if (is_last) next_state = STATE_WAIT0;
-            STATE_WAIT0:    if (is_last) next_state = STATE_WAIT1;
-            STATE_WAIT1:    if (is_last) next_state = add_delay ? STATE_DELAY : STATE_DATA0;
-            STATE_DELAY:    if (is_mid)  next_state = STATE_DATA0;
-            STATE_DATA0:    if (is_last) next_state = ~wb_we | wb_effective_sel[1] ? STATE_DATA1 : STATE_IDLE;
-            STATE_DATA1:    if (is_last) next_state = ~wb_we | wb_effective_sel[2] ? STATE_DATA2 : STATE_IDLE;
-            STATE_DATA2:    if (is_last) next_state = STATE_DATA3;
-            STATE_DATA3:    if (is_last) next_state = is_burst ? STATE_DATA0 : STATE_IDLE;
-            default:        next_state = STATE_IDLE;
-        endcase
-    end
-
-    always_ff @ (posedge clk) begin
-        if (rst) begin
-            state <= STATE_IDLE;
-        end else begin
-            state <= next_state;
-        end
-    end
-
-    // Output byte
-
-    assign next_output_byte =
-        next_state == STATE_CMD ? (wb_we ? 8'h38 : 8'h0B) :
-        next_state == STATE_ADDR0 ? wb_effective_adr[23:16] :
-        next_state == STATE_ADDR1 ? wb_effective_adr[15:8] :
-        next_state == STATE_ADDR2 ? wb_effective_adr[7:0] :
-        next_state == STATE_DATA0 ? wb_effective_dat[7:0] :
-        next_state == STATE_DATA1 ? wb_effective_dat[15:8] :
-        next_state == STATE_DATA2 ? wb_effective_dat[23:16] :
-        next_state == STATE_DATA3 ? wb_effective_dat[31:24] :
-        8'h20; // STATE_MODE
-
-    always_ff @ (posedge clk) begin
-        dout <= (cnt[0] ^ cnt[1]) ? next_output_byte[3:0] : next_output_byte[7:4];
-    end
-
-    // Output enable
-
-    always_ff @ (posedge clk) begin
-        if (rst) begin
-            oe <= 1'b0;
-        end begin
-            if (next_state == STATE_CMD || next_state == STATE_ADDR0) begin
-                oe <= 1'b1;
-            end else if (next_state == STATE_WAIT0) begin
-                oe <= 1'b0;
-            end
-        end
-    end
-
-    // SS#
-    always_ff @ (posedge clk) begin
-        ss_n <= (next_state == STATE_IDLE) | rst | ~wb_cyc | ~wb_stb;
-    end
-
-    // ACK
-
-    always_ff @ (posedge clk) begin
-        if (rst | ~wb_cyc | ~wb_stb) begin
-            ack <= 1'b0;
-        end else if (ack & is_burst) begin
-            ack <= 1'b0;
-        end else if (~wb_we & (cnt[1] == 1'b1) & (cnt[0] == sample_pos_edge) & (state == STATE_DATA3)) begin
-            ack <= 1'b1;
-        end else if (wb_we & (cnt == 2'd2) &(((state == STATE_DATA0) & is_1byte) | ((state == STATE_DATA1) & is_2byte) | state == STATE_DATA3)) begin
-            ack <= 1'b1;
-        end 
-    end
-
-    // Read
-
-    always_ff @ (posedge clk) begin
-        if (is_data_state & should_read) begin
-            case ({byte_idx, nibble_idx})
-                3'b00_0: rdt[7:4] <= spi_sio_in;
-                3'b00_1: rdt[3:0] <= spi_sio_in;
-                3'b01_0: rdt[15:12] <= spi_sio_in;
-                3'b01_1: rdt[11:8] <= spi_sio_in;
-                3'b10_0: rdt[23:20] <= spi_sio_in;
-                3'b10_1: rdt[19:16] <= spi_sio_in;
-                3'b11_0: rdt[31:28] <= spi_sio_in;
-                3'b11_1: rdt[27:24] <= spi_sio_in;
-            endcase
-        end
-    end
+    assign read_command = 8'h0B;
+    assign write_command = 8'h02;
+    assign command = wb_we ? write_command : read_command;
 
     write_aligner #(.ADDR_WIDTH(24)) aligner(
         .wb_in_adr(wb_adr[23:0]),
@@ -253,6 +106,206 @@ module memory_device
         .wb_out_cti(wb_effective_cti),
         .wb_out_bte(wb_effective_bte)
     );
+
+    generate
+        if (ENABLE_DELAY_CONFIG) begin: gen_delay_config
+            bit sample_sck_value_mem;
+            bit extra_wait_state_mem;
+            always_ff @ (posedge clk) begin
+                if (rst) begin
+                    sample_sck_value_mem <= spi_sio_in[1:0] == 2'h2;
+                    extra_wait_state_mem <= spi_sio_in[3:2] == 2'h2;
+                end
+            end
+
+            assign sample_sck_value = sample_sck_value_mem;
+            assign extra_wait_state = extra_wait_state_mem;
+        end else begin: gen_no_delay_config
+            assign sample_sck_value = DELAY[0];
+            assign extra_wait_state = DELAY[1];
+        end
+    endgenerate
+
+    always_ff @ (posedge clk) begin
+        if (rst || !wb_cyc || !wb_stb) begin
+            state <= 5'd0;
+
+            ack <= 1'b0;
+
+            sck <= 1'b0;
+            sio_oe_write <= 1'b0;
+            ss_n <= 1'b1;
+        end else begin
+            if (!ss_n) begin
+                sck <= ~sck;
+            end
+
+            case (state)
+                5'd0: begin
+                    ss_n <= 1'b0;
+                    sio_oe_write <= 1'b1;
+                    sio_out <= is_flash ? wb_effective_adr[23:20] : command[7:4];
+                end
+
+                // state 1 only exists for a single cycle and sck is never high
+
+                5'd2: if (sck) begin
+                    sio_out <= command[3:0];
+                end
+
+                5'd3: if (sck) begin
+                    sio_out <= wb_effective_adr[23:20];
+                end
+
+                5'd4: if (sck) begin
+                    sio_out <= wb_effective_adr[19:16];
+                end
+
+                5'd5: if (sck) begin
+                    sio_out <= wb_effective_adr[15:12];
+                end
+
+                5'd6: if (sck) begin
+                    sio_out <= wb_effective_adr[11:8];
+                end
+
+                5'd7: if (sck) begin
+                    sio_out <= wb_effective_adr[7:4];
+                end
+
+                5'd8: if (sck) begin
+                    sio_out <= wb_effective_adr[3:0];
+                end
+
+                5'd9: if (sck) begin
+                    sio_out <= 4'h2;
+                end
+
+                5'd10: if (sck) begin
+                    sio_out <= 4'h0;
+                end
+
+                5'd11: if (sck) begin
+                    sio_oe_write <= 1'b0;
+                end
+
+                5'd16: if (sck) begin
+                    sio_out <= wb_effective_dat[7:4];
+                end
+
+                5'd17: begin
+                    if (sck) begin
+                        sio_out <= wb_effective_dat[3:0];
+                    end
+                    if (sck == sample_sck_value) begin
+                        rdt[7:4] <= spi_sio_in;
+                    end
+                end
+
+                5'd18: begin
+                    if (sck) begin
+                        sio_out <= wb_effective_dat[15:12];
+                        if (wb_we && wb_effective_sel[1] == 1'b0) begin
+                            ack <= 1'b1;
+                            ss_n <= 1'b1;
+                            sio_oe_write <= 1'b0;
+                        end
+                    end
+                    if (sck == sample_sck_value) begin
+                        rdt[3:0] <= spi_sio_in;
+                    end
+                end
+
+                5'd19: begin
+                    if (sck) begin
+                        sio_out <= wb_effective_dat[11:8];
+                    end
+                    if (sck == sample_sck_value) begin
+                        rdt[15:12] <= spi_sio_in;
+                    end
+                end
+
+                5'd20: begin
+                    if (sck) begin
+                        sio_out <= wb_effective_dat[23:20];
+                        if (wb_we && wb_effective_sel[2] == 1'b0) begin
+                            ack <= 1'b1;
+                            ss_n <= 1'b1;
+                            sio_oe_write <= 1'b0;
+                        end
+                    end
+                    if (sck == sample_sck_value) begin
+                        rdt[11:8] <= spi_sio_in;
+                    end
+                end
+
+                5'd21: begin
+                    if (sck) begin
+                        sio_out <= wb_effective_dat[19:16];
+                    end
+                    if (sck == sample_sck_value) begin
+                        rdt[23:20] <= spi_sio_in;
+                    end
+                end
+
+                5'd22: begin
+                    if (sck) begin
+                        sio_out <= wb_effective_dat[31:28];
+                    end
+                    if (sck == sample_sck_value) begin
+                        rdt[19:16] <= spi_sio_in;
+                    end
+                end
+
+                5'd23: begin
+                    if (sck) begin
+                        sio_out <= wb_effective_dat[27:24];
+                    end 
+                    if (sck == sample_sck_value) begin
+                        rdt[31:28] <= spi_sio_in;
+                    end
+                end
+
+                5'd24: begin
+                    if (sck && wb_we) begin
+                        ack <= 1'b1;
+                        ss_n <= 1'b1;
+                        sio_oe_write <= 1'b0;
+                    end
+                    if (sck == sample_sck_value) begin
+                        rdt[27:24] <= spi_sio_in;
+                        ack <= 1'b1;
+                        if (wb_cti != CTI_INCREMENT || wb_bte != BTE_LINEAR) begin
+                            ss_n <= 1'b1;
+                        end
+                    end
+                end
+
+                default: begin
+                end
+            endcase
+
+            if (!sck) begin
+                if (state == 5'd0 && skip_command) begin
+                    state <= 5'd3;
+                end else if (state == 5'd8 && skip_wait) begin
+                    state <= 5'd16;
+                end else if (state == 5'd8 && skip_mode) begin
+                    state <= 5'd11;
+                end else if (state == 5'd11 && skip_delay) begin
+                    state <= 5'd13;
+                end else if (state == 5'd24 && is_burst) begin
+                    state <= 5'd17;
+                end else if (state != 5'd25) begin
+                    state <= state + 5'd1;
+                end
+            end
+
+            if (ack && wb_cti != CTI_CLASSIC) begin
+                ack <= 1'b0;
+            end
+        end
+    end
 
     wire _unused = &{wb_effective_sel[3], wb_effective_sel[0]};
 endmodule
