@@ -6,6 +6,7 @@ TOPLEVEL_LANG = verilog
 
 # List of Verilog source files.
 VERILOG_SOURCES =  \
+	$(CURDIR)/tb.sv \
 	$(CURDIR)/../../src/soc.sv \
 	$(CURDIR)/../../src/audio_device.sv \
 	$(CURDIR)/../../src/cpu.sv \
@@ -35,7 +36,7 @@ VERILOG_SOURCES =  \
 	$(CURDIR)/../../src/timer_device.sv \
 
 # The name of the toplevel module/entity in your design.
-TOPLEVEL = soc
+TOPLEVEL = tb
 
 # The Python modules which contain your testcases.
 # The current directory is included in the Python path,

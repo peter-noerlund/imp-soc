@@ -197,10 +197,14 @@ async def memory_device(dut, ss_n, memory: bytearray, flash: bool = False):
                 assert dut.spi_sio_oe.value == 0xF
                 command = (command << 4) | int(dut.spi_sio_out.value)
 
+                await First(FallingEdge(dut.spi_sck), RisingEdge(ss_n))
+                if ss_n.value != 0:
+                    break
+
             if ss_n.value != 0:
                 continue
 
-            assert command == 0x0B or command == 0x38
+            assert command == 0x0B or command == 0x02
 
         address = 0
 
@@ -213,7 +217,7 @@ async def memory_device(dut, ss_n, memory: bytearray, flash: bool = False):
 
         assert address < len(memory)
 
-        if command == 0x38: # Write Quad
+        if command == 0x02: # Write Quad
             while True:
                 await First(RisingEdge(dut.spi_sck), RisingEdge(ss_n))
                 if ss_n.value == 1:

@@ -21,12 +21,12 @@ async def test_vga_device(dut):
     await utils.wishbone_write32(dut, 0, 0x7FFFFFFF)
 
     assert dut.vgaconfig_enabled.value == 0
-    assert int(dut.vgaconfig_addr.value) == 0x7FFFC000
+    assert int(dut.vgaconfig_addr.value) == 0x7FFFE000
 
     await utils.wishbone_write32(dut, 0, 0xFFFFFFFF)
 
     assert dut.vgaconfig_enabled.value == 1
-    assert dut.vgaconfig_addr.value == 0x7FFFC000
+    assert dut.vgaconfig_addr.value == 0x7FFFE000
 
     await utils.wishbone_write32(dut, 0, 0)
 
@@ -36,4 +36,4 @@ async def test_vga_device(dut):
     await utils.wishbone_write32(dut, 0, 0xDEADBEEF)
 
     assert dut.vgaconfig_enabled.value == 1
-    assert dut.vgaconfig_addr.value == 0x5EAD8000
+    assert dut.vgaconfig_addr.value == 0x5EADA000

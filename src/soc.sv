@@ -2,8 +2,10 @@
 
 module soc
     #(
-        parameter int ENABLE_MUL16=0,
-        parameter int DEBUG=0
+        parameter [0:0] ENABLE_MUL=0,
+        parameter [0:0] ENABLE_SPI_DELAY_CONFIG=0,
+        parameter [1:0] SPI_DELAY=2'b00,
+        parameter [0:0] DEBUG=0
     )
     (
         input wire clk,
@@ -175,7 +177,7 @@ module soc
         .wb_vga_rdt(wb_cpu_vga_rdt)
     );
 
-    memory_device memory_device(
+    memory_device #(.ENABLE_DELAY_CONFIG(ENABLE_SPI_DELAY_CONFIG), .DELAY(SPI_DELAY)) memory_device(
         .clk(clk),
         .rst(rst),
 

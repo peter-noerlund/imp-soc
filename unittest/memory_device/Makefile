@@ -5,10 +5,10 @@ SIM = icarus
 TOPLEVEL_LANG = verilog
 
 # List of Verilog source files.
-VERILOG_SOURCES = $(CURDIR)/../../src/memory_device.sv $(CURDIR)/../../src/write_aligner.sv
+VERILOG_SOURCES = tb.sv $(CURDIR)/../../src/memory_device.sv $(CURDIR)/../../src/write_aligner.sv
 
 # The name of the toplevel module/entity in your design.
-TOPLEVEL = memory_device
+TOPLEVEL = tb
 
 # The Python modules which contain your testcases.
 # The current directory is included in the Python path,

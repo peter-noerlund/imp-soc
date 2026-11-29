@@ -110,7 +110,7 @@ async def test_write(dut, memory: bytearray, base_address: int):
             value = await wishbone_read32(dut, address)
         else:
             raise Exception(f"Unexpected size: {size}")
-        assert value == expected_value
+        assert value == expected_value, f"address=0x{address:x}, value=0x{value:x}, expected_value=0x{expected_value:x}, size={size}"
 
 
 @cocotb.test()
@@ -131,10 +131,13 @@ async def test_memory_device(dut):
     dut.rst.value = 1
     dut.wb_cyc.value = 0
     dut.wb_stb.value = 0
+    dut.spi_sio_in.value = 3;
 
     await ClockCycles(dut.clk, 10)
     dut.rst.value = 0
     await ClockCycles(dut.clk, 10)
+
+    dut.spi_sio_in.value = 0
 
     await wishbone_read32(dut, 0x17FFFFC)
 
@@ -142,3 +145,261 @@ async def test_memory_device(dut):
     await test_read(dut, psram, 0x1000000)
 
     await test_write(dut, psram, 0x1000000)
+
+    
+CTI_CLASSIC = 0
+CTI_INCREMENT = 2
+CTI_END_OF_BURST = 7
+
+BTE_LINEAR = 0
+
+
+async def wishbone_burst(dut, address: int, count: int) -> list:
+    """ Tests that burst fetch works correct """
+    data = []
+
+    dut.wb_cyc.value = 1
+    dut.wb_stb.value = 1
+    dut.wb_adr.value = address
+    dut.wb_we.value = 0
+    dut.wb_sel.value = 0xF
+    dut.wb_cti.value = CTI_INCREMENT
+    dut.wb_bte.value = BTE_LINEAR
+
+    cycle = 0
+    for i in range(26 + 1):
+        await ClockCycles(dut.clk, 1)
+        cycle += 1
+        assert dut.wb_ack.value == 0, f"wb_ack is not asserted at cycle {cycle}"
+        assert dut.wb_rty.value == 0, f"wb_rty is not asserted at cycle {cycle}"
+        assert dut.wb_err.value == 0, f"wb_err is not asserted at cycle {cycle}"
+
+    for i in range(count):
+        for j in range(15):
+            await ClockCycles(dut.clk, 1)
+            cycle += 1
+            assert dut.wb_ack.value == 0, f"wb_ack is not asserted at cycle {cycle}"
+            assert dut.wb_rty.value == 0, f"wb_rty is not asserted at cycle {cycle}"
+            assert dut.wb_err.value == 0, f"wb_err is not asserted at cycle {cycle}"
+    
+        await ClockCycles(dut.clk, 1)
+        cycle += 1
+
+        assert dut.wb_ack.value == 1, f"wb_ack is asserted at cycle {cycle}"
+        assert dut.wb_rty.value == 0, f"wb_rty is not asserted at cycle {cycle}"
+        assert dut.wb_err.value == 0, f"wb_err is not asserted at cycle {cycle}"
+
+        data.append(int(dut.wb_rdt.value))
+
+        dut.wb_adr.value = int(dut.wb_adr.value) + 4
+        if i + 2 == count:
+            dut.wb_cti.value = CTI_END_OF_BURST
+
+    dut.wb_cyc.value = 0
+    dut.wb_stb.value = 0
+
+    await ClockCycles(dut.clk, 1)
+    cycle += 1
+        
+    assert dut.wb_ack.value == 0, f"wb_ack is asserted at cycle {cycle}"
+    assert dut.wb_rty.value == 0, f"wb_rty is not asserted at cycle {cycle}"
+    assert dut.wb_err.value == 0, f"wb_err is not asserted at cycle {cycle}"
+
+    return data
+
+
+async def wishbone_classic(dut, address: int) -> int:
+    """ Tests that classic fetch works with SERV CPU """
+    dut.wb_cyc.value = 1
+    dut.wb_stb.value = 1
+    dut.wb_adr.value = address
+    dut.wb_we.value = 0
+    dut.wb_sel.value = 0xF
+    dut.wb_cti.value = CTI_CLASSIC
+    dut.wb_bte.value = 0
+
+    cycle = 0
+    for i in range(41 + 1):
+        await ClockCycles(dut.clk, 1)
+        cycle += 1
+        assert dut.wb_ack.value == 0, f"wb_ack is not asserted at cycle {cycle}"
+        assert dut.wb_rty.value == 0, f"wb_rty is not asserted at cycle {cycle}"
+        assert dut.wb_err.value == 0, f"wb_err is not asserted at cycle {cycle}"
+
+    await ClockCycles(dut.clk, 1)
+    cycle += 1
+
+    assert dut.wb_ack.value == 1, f"wb_ack is asserted at cycle {cycle}"
+    assert dut.wb_rty.value == 0, f"wb_rty is not asserted at cycle {cycle}"
+    assert dut.wb_err.value == 0, f"wb_err is not asserted at cycle {cycle}"
+
+    data = int(dut.wb_rdt.value)
+
+    for i in range(8):
+        await ClockCycles(dut.clk, 1)
+        
+        assert dut.wb_ack.value == 1, f"wb_ack is still asserted {i} cycles after ack"
+        assert dut.wb_rty.value == 0, f"wb_ack is still not asserted {i} cycles after ack"
+        assert dut.wb_err.value == 0, f"wb_ack is still not asserted {i} cycles after ack"
+
+    dut.wb_cyc.value = 0
+    dut.wb_stb.value = 0
+
+    await ClockCycles(dut.clk, 1)
+        
+    assert dut.wb_ack.value == 0, f"wb_ack is not asserted when wb_stb is deasserted"
+    assert dut.wb_rty.value == 0, f"wb_ack is not asserted when wb_stb is deasserted"
+    assert dut.wb_err.value == 0, f"wb_ack is not asserted when wb_stb is deasserted"
+
+    return data
+   
+
+
+@cocotb.test()
+async def test_wishbone(dut):
+    clock = Clock(dut.clk, 15.384, unit="ns")
+    cocotb.start_soon(clock.start())
+
+    flash = bytearray(16 * 1024 * 1024)
+    for i in range(16 * 1024 * 1024):
+        flash[i] = random.randrange(256)
+    cocotb.start_soon(memory_device(dut, dut.spi_flash_ss_n, flash, flash=True))
+
+    psram = bytearray(8 * 1024 * 1024)
+    for i in range(8 * 1024 * 1024):
+        psram[i] = random.randrange(256)
+    cocotb.start_soon(memory_device(dut, dut.spi_psram_ss_n, psram))
+
+    dut.rst.value = 1
+    dut.wb_cyc.value = 0
+    dut.wb_stb.value = 0
+    dut.spi_sio_in.value = 3;
+
+    await ClockCycles(dut.clk, 10)
+    dut.rst.value = 0
+    await ClockCycles(dut.clk, 10)
+
+    dut.spi_sio_in.value = 0
+
+    data = await wishbone_classic(dut, 0x1000000)
+    val = int.from_bytes(psram[0:4], byteorder="little")
+    assert data == val
+
+    for i in range(2, 16):
+        data = await wishbone_burst(dut, 0x1000000, i)
+
+        assert len(data) == i
+
+        expected_data = []
+        for j in range(len(data)):
+            val = int.from_bytes(psram[j * 4 : j * 4 + 4], byteorder="little")
+            assert data[j] == val
+
+
+@cocotb.test()
+async def test_simple(dut):
+    clock = Clock(dut.clk, 15.384, unit="ns")
+    cocotb.start_soon(clock.start())
+
+    flash = bytearray(16 * 1024 * 1024)
+    cocotb.start_soon(memory_device(dut, dut.spi_flash_ss_n, flash, flash=True))
+
+    psram = bytearray(8 * 1024 * 1024)
+    cocotb.start_soon(memory_device(dut, dut.spi_psram_ss_n, psram))
+
+    dut.rst.value = 1
+    dut.wb_cyc.value = 0
+    dut.wb_stb.value = 0
+    dut.spi_sio_in.value = 3;
+
+    await ClockCycles(dut.clk, 10)
+    dut.rst.value = 0
+    await ClockCycles(dut.clk, 10)
+
+    dut.spi_sio_in.value = 0
+
+    await wishbone_write32(dut, 0x1000000, 0)
+    await wishbone_write32(dut, 0x1000004, 0xDEADBEEF)
+
+    await wishbone_write32(dut, 0x1000008, 0xFFFFFFFF)
+    await wishbone_write16(dut, 0x1000008, 0x0000)
+    
+    await wishbone_write32(dut, 0x100000C, 0xFFFFFFFF)
+    await wishbone_write16(dut, 0x100000E, 0x0000)
+    
+    await wishbone_write32(dut, 0x1000010, 0xFFFFFFFF)
+    await wishbone_write8(dut,  0x1000010, 0x00)
+
+    await wishbone_write32(dut, 0x1000014, 0xFFFFFFFF)
+    await wishbone_write8(dut,  0x1000015, 0x00)
+
+    await wishbone_write32(dut, 0x1000018, 0xFFFFFFFF)
+    await wishbone_write8(dut,  0x100001A, 0x00)
+
+    await wishbone_write32(dut, 0x100001C, 0xFFFFFFFF)
+    await wishbone_write8(dut,  0x100001F, 0x00)
+
+    await wishbone_write32(dut, 0x1000020, 0x80000001)
+
+    await wishbone_write32(dut, 0x1000024, 0)
+    await wishbone_write16(dut, 0x1000024, 0x8001)
+
+    await wishbone_write32(dut, 0x1000028, 0)
+    await wishbone_write16(dut, 0x100002A, 0x8001)
+
+    await wishbone_write32(dut, 0x100002C, 0)
+    await wishbone_write8(dut,  0x100002C, 0x81)
+
+    await wishbone_write32(dut, 0x1000030, 0)
+    await wishbone_write8(dut,  0x1000031, 0x81)
+
+    await wishbone_write32(dut, 0x1000034, 0)
+    await wishbone_write8(dut,  0x1000036, 0x81)
+
+    await wishbone_write32(dut, 0x1000038, 0)
+    await wishbone_write8(dut,  0x100003B, 0x81)
+
+    val = await wishbone_read32(dut, 0x1000000)
+    assert val == 0
+
+    val = await wishbone_read32(dut, 0x1000004)
+    assert val == 0xDEADBEEF
+
+    val = await wishbone_read32(dut, 0x1000008)
+    assert val == 0xFFFF0000
+
+    val = await wishbone_read32(dut, 0x100000C)
+    assert val == 0x0000FFFF
+
+    val = await wishbone_read32(dut, 0x1000010)
+    assert val == 0xFFFFFF00
+
+    val = await wishbone_read32(dut, 0x1000014)
+    assert val == 0xFFFF00FF
+
+    val = await wishbone_read32(dut, 0x1000018)
+    assert val == 0xFF00FFFF
+
+    val = await wishbone_read32(dut, 0x100001C)
+    assert val == 0x00FFFFFF
+
+    val = await wishbone_read32(dut, 0x1000020)
+    assert val == 0x80000001
+
+    val = await wishbone_read32(dut, 0x1000024)
+    assert val == 0x00008001
+
+    val = await wishbone_read32(dut, 0x1000028)
+    assert val == 0x80010000
+
+    val = await wishbone_read32(dut, 0x100002C)
+    assert val == 0x00000081
+
+    val = await wishbone_read32(dut, 0x1000030)
+    assert val == 0x00008100
+
+    val = await wishbone_read32(dut, 0x1000034)
+    assert val == 0x00810000
+
+    val = await wishbone_read32(dut, 0x1000038)
+    assert val == 0x81000000
