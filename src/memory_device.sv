@@ -10,7 +10,7 @@
 module memory_device
     #(
         parameter [0:0] ENABLE_DELAY_CONFIG=0,
-        parameter [1:0] DELAY=2'b00
+        parameter [1:0] DEFAULT_DELAY=2'd0
     )
     (
         input wire clk,
@@ -112,20 +112,28 @@ module memory_device
         if (ENABLE_DELAY_CONFIG) begin: gen_delay_config
             bit sample_sck_value_mem;
             bit extra_wait_state_mem;
-            wire even_parity = spi_sio_in[0] ^ spi_sio_in[1];
-            wire valid_cfg = ~spi_sio_in[3] && spi_sio_in[2] == even_parity;
+            wire parity = spi_sio_in[0] ^ spi_sio_in[1];
+            wire has_cfg = spi_sio_in[3];
+            wire valid_cfg = spi_sio_in[2] == parity;
             always_ff @ (posedge clk) begin
-                if (rst && ~spi_sio_in[3] && spi_sio_in[2] == even_parity)  begin
-                    sample_sck_value_mem <= ~spi_sio_in[0];
-                    extra_wait_state_mem <= ~spi_sio_in[1];
+                if (rst) begin
+                    if (has_cfg) begin
+                        if (valid_cfg) begin
+                            sample_sck_value_mem <= ~spi_sio_in[0];
+                            extra_wait_state_mem <= ~spi_sio_in[1];
+                        end
+                    end else begin
+                        sample_sck_value_mem <= ~DEFAULT_DELAY[0];
+                        extra_wait_state_mem <= ~DEFAULT_DELAY[1];
+                    end
                 end
             end
 
             assign sample_sck_value = sample_sck_value_mem;
             assign extra_wait_state = extra_wait_state_mem;
         end else begin: gen_no_delay_config
-            assign sample_sck_value = ~DELAY[0];
-            assign extra_wait_state = ~DELAY[1];
+            assign sample_sck_value = ~DEFAULT_DELAY[0];
+            assign extra_wait_state = ~DEFAULT_DELAY[1];
         end
     endgenerate
 

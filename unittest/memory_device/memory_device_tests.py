@@ -348,7 +348,7 @@ async def run_simple_test(dut, cfg: int, delay: int):
 
     await ClockCycles(dut.clk, 10)
     dut.rst.value = 0
-    dut.spi_sio_in.value = cfg | 0x8
+    dut.spi_sio_in.value = cfg ^ 0x4
     await ClockCycles(dut.clk, 10)
 
 
@@ -439,9 +439,9 @@ async def run_simple_test(dut, cfg: int, delay: int):
     assert val == 0x81000000
 
 
-CFG_DELAY0 = 0x3  # 0011 (skip wait state, sample low)
-CFG_DELAY1 = 0x0  # 0000 (sample high)
-CFG_DELAY2 = 0x5  # 0101 (sample low)
+CFG_DELAY0 = 0xB  # 1011 (skip wait state, sample low)
+CFG_DELAY1 = 0x8  # 1000 (sample high)
+CFG_DELAY2 = 0xD  # 1101 (sample low)
 
 
 @cocotb.test()
