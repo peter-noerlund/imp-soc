@@ -117,7 +117,7 @@ async def test_write(dut, memory: bytearray, base_address: int):
         assert value == expected_value, f"address=0x{address:x}, value=0x{value:x}, expected_value=0x{expected_value:x}, size={size}"
 
 
-async def run_random_test(dut, cfg: int, delay: int):
+async def run_random_test(dut, delayed: bool = False):
     clock = Clock(dut.clk, 15.384, unit="ns")
     cocotb.start_soon(clock.start())
 
@@ -131,17 +131,14 @@ async def run_random_test(dut, cfg: int, delay: int):
         psram[i] = random.randrange(256)
     cocotb.start_soon(memory_device(dut, dut.spi_psram_ss_n, psram))
 
-    dut.delay.value = delay
     dut.rst.value = 1
     dut.wb_cyc.value = 0
     dut.wb_stb.value = 0
-    dut.spi_sio_in.value = cfg;
+    dut.delayed.value = 1 if delayed else 0
 
     await ClockCycles(dut.clk, 10)
     dut.rst.value = 0
     await ClockCycles(dut.clk, 10)
-
-    dut.spi_sio_in.value = 0
 
     await wishbone_read32(dut, 0x17FFFFC)
 
@@ -158,7 +155,7 @@ CTI_END_OF_BURST = 7
 BTE_LINEAR = 0
 
 
-async def wishbone_burst(dut, address: int, count: int, delay: int) -> list:
+async def wishbone_burst(dut, address: int, count: int) -> list:
     """ Tests that burst fetch works correct """
     data = []
 
@@ -195,7 +192,7 @@ async def wishbone_burst(dut, address: int, count: int, delay: int) -> list:
         assert dut.wb_err.value == 0, f"wb_err is not asserted at cycle {cycle} (during address)"
 
     # Wait part
-    for i in range(8 + delay):
+    for i in range(9):
         await ClockCycles(dut.clk, 1)
         cycle += 1
         assert dut.wb_ack.value == 0, f"wb_ack is not asserted at cycle {cycle} (during delay)"
@@ -236,7 +233,7 @@ async def wishbone_burst(dut, address: int, count: int, delay: int) -> list:
     return data
 
 
-async def wishbone_classic(dut, address: int, delay: int) -> int:
+async def wishbone_classic(dut, address: int) -> int:
     """ Tests that classic fetch works with SERV CPU """
     dut.wb_cyc.value = 0
     dut.wb_stb.value = 0
@@ -253,7 +250,7 @@ async def wishbone_classic(dut, address: int, delay: int) -> int:
     dut.wb_bte.value = 0
 
     cycle = 0
-    for i in range(40 + delay):
+    for i in range(41):
         await ClockCycles(dut.clk, 1)
         cycle += 1
         assert dut.wb_ack.value == 0, f"wb_ack is not asserted at cycle {cycle}"
@@ -289,7 +286,7 @@ async def wishbone_classic(dut, address: int, delay: int) -> int:
    
 
 
-async def run_wishbone_timing_test(dut, cfg: int, delay: int):
+async def run_wishbone_timing_test(dut, delayed: bool = False):
     clock = Clock(dut.clk, 15.384, unit="ns")
     cocotb.start_soon(clock.start())
 
@@ -303,24 +300,21 @@ async def run_wishbone_timing_test(dut, cfg: int, delay: int):
         psram[i] = random.randrange(256)
     cocotb.start_soon(memory_device(dut, dut.spi_psram_ss_n, psram))
 
-    dut.delay.value = delay
     dut.rst.value = 1
     dut.wb_cyc.value = 0
     dut.wb_stb.value = 0
-    dut.spi_sio_in.value = cfg;
+    dut.delayed.value = 1 if delayed else 0
 
     await ClockCycles(dut.clk, 10)
     dut.rst.value = 0
     await ClockCycles(dut.clk, 10)
 
-    dut.spi_sio_in.value = 0
-
-    data = await wishbone_classic(dut, 0x1000000, delay)
+    data = await wishbone_classic(dut, 0x1000000)
     val = int.from_bytes(psram[0:4], byteorder="little")
     assert data == val
 
     for i in range(2, 16):
-        data = await wishbone_burst(dut, 0x1000000, i, delay)
+        data = await wishbone_burst(dut, 0x1000000, i)
 
         assert len(data) == i
 
@@ -330,7 +324,7 @@ async def run_wishbone_timing_test(dut, cfg: int, delay: int):
             assert data[j] == val
 
 
-async def run_simple_test(dut, cfg: int, delay: int):
+async def run_simple_test(dut, delayed: bool = False):
     clock = Clock(dut.clk, 15.384, unit="ns")
     cocotb.start_soon(clock.start())
 
@@ -340,15 +334,13 @@ async def run_simple_test(dut, cfg: int, delay: int):
     psram = bytearray(8 * 1024 * 1024)
     cocotb.start_soon(memory_device(dut, dut.spi_psram_ss_n, psram))
 
-    dut.delay.value = delay
     dut.rst.value = 1
     dut.wb_cyc.value = 0
     dut.wb_stb.value = 0
-    dut.spi_sio_in.value = cfg
+    dut.delayed.value = 1 if delayed else 0
 
     await ClockCycles(dut.clk, 10)
     dut.rst.value = 0
-    dut.spi_sio_in.value = cfg ^ 0x4
     await ClockCycles(dut.clk, 10)
 
 
@@ -439,66 +431,33 @@ async def run_simple_test(dut, cfg: int, delay: int):
     assert val == 0x81000000
 
 
-CFG_DELAY0 = 0xB  # 1011 (skip wait state, sample low)
-CFG_DELAY1 = 0x8  # 1000 (sample high)
-CFG_DELAY2 = 0xD  # 1101 (sample low)
-
-
 @cocotb.test()
 async def test_simple(dut):
-    await run_simple_test(dut, 0, 1)
+    await run_simple_test(dut)
 
-
-@cocotb.test()
-async def test_simple_delay0(dut):
-    await run_simple_test(dut, CFG_DELAY0, 0)
 
 
 @cocotb.test()
-async def test_simple_delay1(dut):
-    await run_simple_test(dut, CFG_DELAY1, 1)
-
-
-@cocotb.test()
-async def test_simple_delay2(dut):
-    await run_simple_test(dut, CFG_DELAY2, 2)
+async def test_simple_delayed(dut):
+    await run_simple_test(dut, delayed=True)
 
 
 @cocotb.test()
 async def test_wishbone_timing(dut):
-    await run_wishbone_timing_test(dut, 0, 1)
+    await run_wishbone_timing_test(dut)
 
 
 @cocotb.test()
-async def test_wishbone_timing_delay0(dut):
-    await run_wishbone_timing_test(dut, CFG_DELAY0, 0)
-
-
-@cocotb.test()
-async def test_wishbone_timing_delay1(dut):
-    await run_wishbone_timing_test(dut, CFG_DELAY1, 1)
-
-
-@cocotb.test()
-async def test_wishbone_timing_delay2(dut):
-    await run_wishbone_timing_test(dut, CFG_DELAY2, 2)
+async def test_wishbone_timing_delayed(dut):
+    await run_wishbone_timing_test(dut, delayed=True)
 
 
 @cocotb.test()
 async def test_random(dut):
-    await run_random_test(dut, 0, 1)
+    await run_random_test(dut)
 
 
 @cocotb.test()
-async def test_random_delay0(dut):
-    await run_random_test(dut, CFG_DELAY0, 0)
+async def test_random_delayed(dut):
+    await run_random_test(dut, delayed=True)
 
-
-@cocotb.test()
-async def test_random_delay1(dut):
-    await run_random_test(dut, CFG_DELAY1, 1)
-
-
-@cocotb.test()
-async def test_random_delay2(dut):
-    await run_random_test(dut, CFG_DELAY2, 2)

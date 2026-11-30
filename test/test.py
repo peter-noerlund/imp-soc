@@ -6,25 +6,32 @@ from cocotb.clock import Clock
 from cocotb.triggers import ClockCycles, FallingEdge, First, Timer, RisingEdge
 
 
-async def memory_device(dut, ss_n, memory: bytearray):
+async def memory_device(dut, ss_n, memory: bytearray, flash: bool = False):
     while True:
         await FallingEdge(ss_n)
         assert dut.spi_sck.value == 0
 
-        command = 0
+        if flash:
+            command = 0x0B
+        else:
+            command = 0
 
-        for i in range(8):
-            await First(RisingEdge(dut.spi_sck), RisingEdge(ss_n))
+            for i in range(2):
+                await First(RisingEdge(dut.spi_sck), RisingEdge(ss_n))
+                if ss_n.value != 0:
+                    break;
+
+                assert dut.spi_sio_oe.value == 0xF
+                command = (command << 4) | int(dut.spi_sio_out.value)
+
+                await First(FallingEdge(dut.spi_sck), RisingEdge(ss_n))
+                if ss_n.value != 0:
+                    break
+
             if ss_n.value != 0:
-                break;
+                continue
 
-            assert dut.spi_sio_oe.value == 0x1
-            command = (command << 1) | int(dut.spi_sio_out[0].value)
-
-        if ss_n.value != 0:
-            continue
-
-        assert command == 0xEB or command == 0x38
+            assert command == 0x0B or command == 0x02
 
         address = 0
 
@@ -35,9 +42,7 @@ async def memory_device(dut, ss_n, memory: bytearray):
 
             address = (address << 4) | int(dut.spi_sio_out.value)
 
-        assert address < len(memory)
-
-        if command == 0x38: # Write Quad
+        if command == 0x02: # Write
             while True:
                 await First(RisingEdge(dut.spi_sck), RisingEdge(ss_n))
                 if ss_n.value == 1:
@@ -45,49 +50,61 @@ async def memory_device(dut, ss_n, memory: bytearray):
 
                 assert dut.spi_sio_oe.value == 0xF
                 b = int(dut.spi_sio_out.value) << 4
-
+                
                 await First(RisingEdge(dut.spi_sck), RisingEdge(ss_n))
                 if ss_n.value == 1:
                     break
                 assert dut.spi_sio_oe.value == 0xF
-
+                
                 b |= int(dut.spi_sio_out.value)
 
                 memory[address] = b
 
                 address += 1
         else: # Fast Read Quad
-            await First(FallingEdge(dut.spi_sck), RisingEdge(ss_n))
-            assert ss_n.value == 0
-
-            for i in range(6):
-                await First(FallingEdge(dut.spi_sck), RisingEdge(ss_n))
+            if flash:
+                await First(RisingEdge(dut.spi_sck), RisingEdge(ss_n))
                 assert ss_n.value == 0
-                assert dut.spi_sio_oe.value == 0x0
+                assert dut.spi_sio_oe.value == 0xF
 
-            while True:
-                b = memory[address % len(memory)]
+                mode = int(dut.spi_sio_out.value) << 4
 
+                await First(RisingEdge(dut.spi_sck), RisingEdge(ss_n))
+                assert ss_n.value == 0
+                assert dut.spi_sio_oe.value == 0xF
+
+                mode |= int(dut.spi_sio_out.value)
+
+                assert (mode & 0xF0) == 0x20
+
+            for i in range(4):
+                await First(RisingEdge(dut.spi_sck), RisingEdge(ss_n))
+                assert ss_n.value == 0
                 assert dut.spi_sio_oe.value == 0
 
+            while True:
+                await First(FallingEdge(dut.spi_sck), RisingEdge(ss_n))
+                if ss_n.value == 1:
+                    break
+                assert dut.spi_sio_oe.value == 0
+
+                b = memory[address % len(memory)]
                 dut.spi_sio_in.value = (b >> 4)
 
                 await First(FallingEdge(dut.spi_sck), RisingEdge(ss_n))
                 if ss_n.value == 1:
                     break
                 assert dut.spi_sio_oe.value == 0
-
                 dut.spi_sio_in.value = b & 0x0F
-
-                await First(FallingEdge(dut.spi_sck), RisingEdge(ss_n))
-                if ss_n.value == 1:
-                    break
-                assert dut.spi_sio_oe.value == 0
 
                 address += 1
 
+hsync_count = 0
+
 
 async def vga_device(dut, frames: list):
+    global hsync_count
+
     last_clk = 0
     last_vsync = 0
     last_hsync = 0
@@ -111,12 +128,13 @@ async def vga_device(dut, frames: list):
         hpos = (hpos + 1) % (1024 + 24 + 136 + 160)
 
         if last_hsync == 1 and dut.vga_hsync.value == 0:
-            print("HSYNC");
+            #print(f"HSYNC ({hsync_count}/2304)");
+            hsync_count += 1
             hpos = 1024 + 24
             vpos = (vpos + 1) % (786 + 3 + 6 + 29)
 
         if last_vsync == 1 and dut.vga_vsync.value == 0:
-            print("Frame")
+            #print("Frame")
             vpos = 768 + 3
 
             frames.append(frame)
@@ -132,14 +150,12 @@ async def vga_device(dut, frames: list):
 
 @cocotb.test()
 async def test_project(dut):
-    return
-
     clock = Clock(dut.clk, 15.384, unit="ns")
     cocotb.start_soon(clock.start())
 
     with open("app/test.bin", "rb") as f:
         flash = f.read()
-    cocotb.start_soon(memory_device(dut, dut.spi_flash_ss_n, flash))
+    cocotb.start_soon(memory_device(dut, dut.spi_flash_ss_n, flash, flash=True))
 
     psram = bytearray(8 * 1024 * 1024)
     cocotb.start_soon(memory_device(dut, dut.spi_psram_ss_n, psram))
@@ -154,7 +170,9 @@ async def test_project(dut):
 
     dut.rst_n.value = 1
 
-    await ClockCycles(dut.clk, 10000000)
+    await ClockCycles(dut.clk, 10000)
+
+    return
 
     red_frame_idx = -1
     green_frame_idx = -1

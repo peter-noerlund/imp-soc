@@ -8,6 +8,7 @@ TOPLEVEL_LANG = verilog
 
 VERILOG_SOURCES =  \
 	$(CURDIR)/../../src/cpu.sv \
+	$(CURDIR)/../../src/mul16.sv \
     $(CURDIR)/../../src/register_file.sv \
     $(CURDIR)/../../src/serv/rtl/serv_alu.v \
     $(CURDIR)/../../src/serv/rtl/serv_bufreg.v \

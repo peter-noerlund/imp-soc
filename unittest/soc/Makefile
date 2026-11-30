@@ -12,6 +12,7 @@ VERILOG_SOURCES =  \
 	$(CURDIR)/../../src/cpu.sv \
 	$(CURDIR)/../../src/input_device.sv \
 	$(CURDIR)/../../src/memory_device.sv \
+	$(CURDIR)/../../src/mul16.sv \
 	$(CURDIR)/../../src/register_file.sv \
 	$(CURDIR)/../../src/vga_device.sv \
 	$(CURDIR)/../../src/vga_memory.sv \

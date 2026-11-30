@@ -39,7 +39,7 @@ colorlight/colorlight.json: $(VERILOG_SOURCES) colorlight/colorlight_top.sv colo
 	yosys -q -p "synth_ecp5 -top colorlight_top -json $@" -DFPGA -DCOLORLIGHT -l colorlight/colorlight.log $^
 
 colorlight/colorlight_out.config: colorlight/colorlight.json
-	nextpnr-ecp5 --25k --package CABGA381 --speed 6 --json $^ --textcfg $@ --lpf colorlight/colorlight.lpf --freq 65 --quiet
+	nextpnr-ecp5 --25k --package CABGA381 --speed 6 --json $^ --textcfg $@ --lpf colorlight/colorlight.lpf --freq 65
 
 colorlight/colorlight.bit: colorlight/colorlight_out.config
 	ecppack --svf colorlight/colorlight.svf $^ $@

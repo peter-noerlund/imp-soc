@@ -28,7 +28,7 @@ module tb
         sio_in <= spi_sio_in;
     end
 
-    soc #(.ENABLE_SPI_DELAY_CONFIG(0), .SPI_DELAY(2'b00)) soc(
+    soc soc(
         .clk(clk),
         .rst(rst),
 

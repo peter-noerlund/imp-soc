@@ -215,7 +215,7 @@ async def memory_device(dut, ss_n, memory: bytearray, flash: bool = False):
 
             address = (address << 4) | int(dut.spi_sio_out.value)
 
-        if command == 0x02: # Write Quad
+        if command == 0x02: # Write
             while True:
                 await First(RisingEdge(dut.spi_sck), RisingEdge(ss_n))
                 if ss_n.value == 1:

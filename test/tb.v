@@ -21,6 +21,8 @@ module tb ();
     wire [7:0] uo_out;
     wire [7:0] uio_out;
     wire [7:0] uio_oe;
+    reg [7:0] delayed_uio_in;
+    reg [7:0] delayed_ui_in;
 
     wire spi_sck;
     wire [3:0] spi_sio_out;
@@ -56,6 +58,11 @@ module tb ();
     wire VGND = 1'b0;
 `endif
 
+    always @ (posedge clk) begin
+        delayed_uio_in <= uio_in;
+        delayed_ui_in <= ui_in;
+    end
+
     // Replace tt_um_example with your module name:
     tt_um_pchri03_imp_soc user_project (
 
@@ -65,14 +72,14 @@ module tb ();
             .VGND(VGND),
 `endif
 
-            .ui_in    (ui_in),        // Dedicated inputs
+            .ui_in  (delayed_ui_in),        // Dedicated inputs
             .uo_out (uo_out),     // Dedicated outputs
-            .uio_in (uio_in),     // IOs: Input path
+            .uio_in (delayed_uio_in),     // IOs: Input path
             .uio_out(uio_out),    // IOs: Output path
             .uio_oe (uio_oe),     // IOs: Enable path (active high: 0=input, 1=output)
-            .ena        (ena),            // enable - goes high when design is selected
-            .clk        (clk),            // clock
-            .rst_n    (rst_n)         // not reset
+            .ena    (ena),            // enable - goes high when design is selected
+            .clk    (clk),            // clock
+            .rst_n  (rst_n)         // not reset
     );
 
 endmodule
