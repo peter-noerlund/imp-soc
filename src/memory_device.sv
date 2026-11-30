@@ -112,18 +112,20 @@ module memory_device
         if (ENABLE_DELAY_CONFIG) begin: gen_delay_config
             bit sample_sck_value_mem;
             bit extra_wait_state_mem;
+            wire even_parity = spi_sio_in[0] ^ spi_sio_in[1];
+            wire valid_cfg = ~spi_sio_in[3] && spi_sio_in[2] == even_parity;
             always_ff @ (posedge clk) begin
-                if (rst) begin
-                    sample_sck_value_mem <= spi_sio_in[1:0] == 2'h2;
-                    extra_wait_state_mem <= spi_sio_in[3:2] == 2'h2;
+                if (rst && ~spi_sio_in[3] && spi_sio_in[2] == even_parity)  begin
+                    sample_sck_value_mem <= ~spi_sio_in[0];
+                    extra_wait_state_mem <= ~spi_sio_in[1];
                 end
             end
 
             assign sample_sck_value = sample_sck_value_mem;
             assign extra_wait_state = extra_wait_state_mem;
         end else begin: gen_no_delay_config
-            assign sample_sck_value = DELAY[0];
-            assign extra_wait_state = DELAY[1];
+            assign sample_sck_value = ~DELAY[0];
+            assign extra_wait_state = ~DELAY[1];
         end
     endgenerate
 
@@ -194,8 +196,13 @@ module memory_device
                     sio_oe_write <= 1'b0;
                 end
 
-                5'd16: if (sck) begin
-                    sio_out <= wb_effective_dat[7:4];
+                5'd16: begin
+                    if (sck) begin
+                        sio_out <= wb_effective_dat[7:4];
+                    end
+                    if (sck == sample_sck_value) begin
+                        rdt[7:4] <= spi_sio_in;
+                    end
                 end
 
                 5'd17: begin
@@ -203,7 +210,7 @@ module memory_device
                         sio_out <= wb_effective_dat[3:0];
                     end
                     if (sck == sample_sck_value) begin
-                        rdt[7:4] <= spi_sio_in;
+                        rdt[3:0] <= spi_sio_in;
                     end
                 end
 
@@ -217,7 +224,7 @@ module memory_device
                         end
                     end
                     if (sck == sample_sck_value) begin
-                        rdt[3:0] <= spi_sio_in;
+                        rdt[15:12] <= spi_sio_in;
                     end
                 end
 
@@ -226,7 +233,7 @@ module memory_device
                         sio_out <= wb_effective_dat[11:8];
                     end
                     if (sck == sample_sck_value) begin
-                        rdt[15:12] <= spi_sio_in;
+                        rdt[11:8] <= spi_sio_in;
                     end
                 end
 
@@ -240,7 +247,7 @@ module memory_device
                         end
                     end
                     if (sck == sample_sck_value) begin
-                        rdt[11:8] <= spi_sio_in;
+                        rdt[23:20] <= spi_sio_in;
                     end
                 end
 
@@ -249,7 +256,7 @@ module memory_device
                         sio_out <= wb_effective_dat[19:16];
                     end
                     if (sck == sample_sck_value) begin
-                        rdt[23:20] <= spi_sio_in;
+                        rdt[19:16] <= spi_sio_in;
                     end
                 end
 
@@ -258,7 +265,7 @@ module memory_device
                         sio_out <= wb_effective_dat[31:28];
                     end
                     if (sck == sample_sck_value) begin
-                        rdt[19:16] <= spi_sio_in;
+                        rdt[31:28] <= spi_sio_in;
                     end
                 end
 
@@ -267,23 +274,20 @@ module memory_device
                         sio_out <= wb_effective_dat[27:24];
                     end 
                     if (sck == sample_sck_value) begin
-                        rdt[31:28] <= spi_sio_in;
+                        rdt[27:24] <= spi_sio_in;
+                        if (!wb_we) begin
+                            ack <= 1'b1;
+                            if (wb_cti != CTI_INCREMENT || wb_bte != BTE_LINEAR) begin
+                                ss_n <= 1'b1;
+                            end
+                        end
                     end
                 end
 
-                5'd24: begin
-                    if (sck && wb_we) begin
-                        ack <= 1'b1;
-                        ss_n <= 1'b1;
-                        sio_oe_write <= 1'b0;
-                    end
-                    if (sck == sample_sck_value) begin
-                        rdt[27:24] <= spi_sio_in;
-                        ack <= 1'b1;
-                        if (wb_cti != CTI_INCREMENT || wb_bte != BTE_LINEAR) begin
-                            ss_n <= 1'b1;
-                        end
-                    end
+                5'd24: if (sck && wb_we) begin
+                    ack <= 1'b1;
+                    ss_n <= 1'b1;
+                    sio_oe_write <= 1'b0;
                 end
 
                 default: begin
@@ -299,8 +303,8 @@ module memory_device
                     state <= 5'd11;
                 end else if (state == 5'd11 && skip_delay) begin
                     state <= 5'd13;
-                end else if (state == 5'd24 && is_burst) begin
-                    state <= 5'd17;
+                end else if (state == 5'd23 && is_burst) begin
+                    state <= 5'd16;
                 end else if (state != 5'd25) begin
                     state <= state + 5'd1;
                 end

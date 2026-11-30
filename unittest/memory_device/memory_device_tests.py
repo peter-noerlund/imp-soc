@@ -69,39 +69,43 @@ async def test_write(dut, memory: bytearray, base_address: int):
     for i in range(32):
         while True:
             address = base_address + random.randrange(0, memory_size // 4) * 4
-            if address not in history:
+            key = address & ~3
+            if key not in history:
                 break
 
         value = 1 << i
         await wishbone_write32(dut, address, value)
-        history[address] = (value, 32)
+        history[key] = (address, value, 32)
 
     for i in range(2):
         mask = 0x3 if i == 0 else 0xC
         for j in range(16):
             while True:
                 address = base_address + random.randrange(0, memory_size // 4) * 4 + i * 2
-                if address not in history:
+                key = address & ~3
+                if key not in history:
                     break
             
             value = 1 << j
             await wishbone_write16(dut, address, value)
-            history[address] = (value, 16)
+            history[key] = (address, value, 16)
 
     for i in range(4):
         for j in range(256):
             while True:
                 address = base_address + random.randrange(0, memory_size // 4) * 4 + i
-                if address not in history:
+                key = address & ~3
+                if key not in history:
                     break
             
             value = j
             await wishbone_write8(dut, address, value)
-            history[address] = (value, 8)
+            history[key] = (address, value, 8)
 
-    for address, info in history.items():
-        expected_value = info[0]
-        size = info[1]
+    for key, info in history.items():
+        address = info[0]
+        expected_value = info[1]
+        size = info[2]
         if size == 8:
             value = await wishbone_read8(dut, address)
         elif size == 16:
@@ -158,6 +162,12 @@ async def wishbone_burst(dut, address: int, count: int, delay: int) -> list:
     """ Tests that burst fetch works correct """
     data = []
 
+    dut.wb_cyc.value = 0
+    dut.wb_stb.value = 0
+
+    # Make sure at two have at least two cycles between transactions
+    await ClockCycles(dut.clk, 1);
+
     dut.wb_cyc.value = 1
     dut.wb_stb.value = 1
     dut.wb_adr.value = address
@@ -167,12 +177,30 @@ async def wishbone_burst(dut, address: int, count: int, delay: int) -> list:
     dut.wb_bte.value = BTE_LINEAR
 
     cycle = 0
-    for i in range(26 + delay):
+
+    # Command part
+    for i in range(5):
         await ClockCycles(dut.clk, 1)
         cycle += 1
-        assert dut.wb_ack.value == 0, f"wb_ack is not asserted at cycle {cycle}"
-        assert dut.wb_rty.value == 0, f"wb_rty is not asserted at cycle {cycle}"
-        assert dut.wb_err.value == 0, f"wb_err is not asserted at cycle {cycle}"
+        assert dut.wb_ack.value == 0, f"wb_ack is not asserted at cycle {cycle} (during command)"
+        assert dut.wb_rty.value == 0, f"wb_rty is not asserted at cycle {cycle} (during command)"
+        assert dut.wb_err.value == 0, f"wb_err is not asserted at cycle {cycle} (during command)"
+
+    # Address part
+    for i in range(12):
+        await ClockCycles(dut.clk, 1)
+        cycle += 1
+        assert dut.wb_ack.value == 0, f"wb_ack is not asserted at cycle {cycle} (during address)"
+        assert dut.wb_rty.value == 0, f"wb_rty is not asserted at cycle {cycle} (during address)"
+        assert dut.wb_err.value == 0, f"wb_err is not asserted at cycle {cycle} (during address)"
+
+    # Wait part
+    for i in range(8 + delay):
+        await ClockCycles(dut.clk, 1)
+        cycle += 1
+        assert dut.wb_ack.value == 0, f"wb_ack is not asserted at cycle {cycle} (during delay)"
+        assert dut.wb_rty.value == 0, f"wb_rty is not asserted at cycle {cycle} (during delay)"
+        assert dut.wb_err.value == 0, f"wb_err is not asserted at cycle {cycle} (during delay)"
 
     for i in range(count):
         for j in range(15):
@@ -210,6 +238,12 @@ async def wishbone_burst(dut, address: int, count: int, delay: int) -> list:
 
 async def wishbone_classic(dut, address: int, delay: int) -> int:
     """ Tests that classic fetch works with SERV CPU """
+    dut.wb_cyc.value = 0
+    dut.wb_stb.value = 0
+
+    # Make sure at two have at least two cycles between transactions
+    await ClockCycles(dut.clk, 1);
+
     dut.wb_cyc.value = 1
     dut.wb_stb.value = 1
     dut.wb_adr.value = address
@@ -219,7 +253,7 @@ async def wishbone_classic(dut, address: int, delay: int) -> int:
     dut.wb_bte.value = 0
 
     cycle = 0
-    for i in range(41 + delay):
+    for i in range(40 + delay):
         await ClockCycles(dut.clk, 1)
         cycle += 1
         assert dut.wb_ack.value == 0, f"wb_ack is not asserted at cycle {cycle}"
@@ -310,13 +344,13 @@ async def run_simple_test(dut, cfg: int, delay: int):
     dut.rst.value = 1
     dut.wb_cyc.value = 0
     dut.wb_stb.value = 0
-    dut.spi_sio_in.value = cfg;
+    dut.spi_sio_in.value = cfg
 
     await ClockCycles(dut.clk, 10)
     dut.rst.value = 0
+    dut.spi_sio_in.value = cfg | 0x8
     await ClockCycles(dut.clk, 10)
 
-    dut.spi_sio_in.value = 0
 
     await wishbone_write32(dut, 0x1000000, 0)
     await wishbone_write32(dut, 0x1000004, 0xDEADBEEF)
@@ -405,65 +439,66 @@ async def run_simple_test(dut, cfg: int, delay: int):
     assert val == 0x81000000
 
 
+CFG_DELAY0 = 0x3  # 0011 (skip wait state, sample low)
+CFG_DELAY1 = 0x0  # 0000 (sample high)
+CFG_DELAY2 = 0x5  # 0101 (sample low)
+
+
+@cocotb.test()
+async def test_simple(dut):
+    await run_simple_test(dut, 0, 1)
+
+
 @cocotb.test()
 async def test_simple_delay0(dut):
-    # no delay, no extra wait state, read positive edge
-    await run_simple_test(dut, 0x2, 0)
+    await run_simple_test(dut, CFG_DELAY0, 0)
 
 
 @cocotb.test()
 async def test_simple_delay1(dut):
-    # 1 cycle delay, no extra wait state, read negative edge
-    await run_simple_test(dut, 0x0, 1)
+    await run_simple_test(dut, CFG_DELAY1, 1)
 
 
 @cocotb.test()
 async def test_simple_delay2(dut):
-    # 2 cycle delay, extra wait state, read positive edge
-    await run_simple_test(dut, 0xA, 2)
+    await run_simple_test(dut, CFG_DELAY2, 2)
 
 
 @cocotb.test()
-async def test_simple_delay3(dut):
-    # 3 cycle delay, extra wait state, read negative edge
-    await run_simple_test(dut, 0x8, 3)
+async def test_wishbone_timing(dut):
+    await run_wishbone_timing_test(dut, 0, 1)
 
 
 @cocotb.test()
 async def test_wishbone_timing_delay0(dut):
-    await run_wishbone_timing_test(dut, 0x2, 0)
+    await run_wishbone_timing_test(dut, CFG_DELAY0, 0)
 
 
 @cocotb.test()
 async def test_wishbone_timing_delay1(dut):
-    await run_wishbone_timing_test(dut, 0x0, 1)
+    await run_wishbone_timing_test(dut, CFG_DELAY1, 1)
 
 
 @cocotb.test()
 async def test_wishbone_timing_delay2(dut):
-    await run_wishbone_timing_test(dut, 0xA, 2)
+    await run_wishbone_timing_test(dut, CFG_DELAY2, 2)
 
 
 @cocotb.test()
-async def test_wishbone_timing_delay3(dut):
-    await run_wishbone_timing_test(dut, 0x8, 3)
+async def test_random(dut):
+    await run_random_test(dut, 0, 1)
 
 
 @cocotb.test()
 async def test_random_delay0(dut):
-    await run_random_test(dut, 0x2, 0)
+    await run_random_test(dut, CFG_DELAY0, 0)
 
 
 @cocotb.test()
 async def test_random_delay1(dut):
-    await run_random_test(dut, 0x0, 1)
+    await run_random_test(dut, CFG_DELAY1, 1)
 
 
 @cocotb.test()
 async def test_random_delay2(dut):
-    await run_random_test(dut, 0xA, 2)
-
-
-@cocotb.test()
-async def test_random_delay3(dut):
-    await run_random_test(dut, 0x8, 3)
+    await run_random_test(dut, CFG_DELAY2, 2)

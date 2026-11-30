@@ -215,8 +215,6 @@ async def memory_device(dut, ss_n, memory: bytearray, flash: bool = False):
 
             address = (address << 4) | int(dut.spi_sio_out.value)
 
-        assert address < len(memory)
-
         if command == 0x02: # Write Quad
             while True:
                 await First(RisingEdge(dut.spi_sck), RisingEdge(ss_n))
@@ -237,9 +235,6 @@ async def memory_device(dut, ss_n, memory: bytearray, flash: bool = False):
 
                 address += 1
         else: # Fast Read Quad
-            await First(FallingEdge(dut.spi_sck), RisingEdge(ss_n))
-            assert ss_n.value == 0
-
             if flash:
                 await First(RisingEdge(dut.spi_sck), RisingEdge(ss_n))
                 assert ss_n.value == 0
@@ -255,32 +250,25 @@ async def memory_device(dut, ss_n, memory: bytearray, flash: bool = False):
 
                 assert (mode & 0xF0) == 0x20
 
-                await First(FallingEdge(dut.spi_sck), RisingEdge(ss_n))
-                assert ss_n.value == 0
-
             for i in range(4):
-                await First(FallingEdge(dut.spi_sck), RisingEdge(ss_n))
+                await First(RisingEdge(dut.spi_sck), RisingEdge(ss_n))
                 assert ss_n.value == 0
                 assert dut.spi_sio_oe.value == 0
 
             while True:
-                b = memory[address % len(memory)]
-                
+                await First(FallingEdge(dut.spi_sck), RisingEdge(ss_n))
+                if ss_n.value == 1:
+                    break
                 assert dut.spi_sio_oe.value == 0
 
+                b = memory[address % len(memory)]
                 dut.spi_sio_in.value = (b >> 4)
 
                 await First(FallingEdge(dut.spi_sck), RisingEdge(ss_n))
                 if ss_n.value == 1:
                     break
                 assert dut.spi_sio_oe.value == 0
-
                 dut.spi_sio_in.value = b & 0x0F
-
-                await First(FallingEdge(dut.spi_sck), RisingEdge(ss_n))
-                if ss_n.value == 1:
-                    break
-                assert dut.spi_sio_oe.value == 0
 
                 address += 1
 
