@@ -35,21 +35,25 @@ remaining registers in memory (So interrupts does not interfere with the interru
 the first 2KB of RAM can accessed without having to overwrite registers and it can thus be used to back up registers in interrupts.
 
 The SERV CPU is by design very simple, so it does not try to prefetch anything from the bus. So every instruction is at least a memory fetch
-(52 cycles) followed by an ALU operation (8 cycles). Some instructions may need an additional ALU operation or memory operation which will
+(48 cycles) followed by an ALU operation (8 cycles). Some instructions may need an additional ALU operation or memory operation which will
 add to the instruction time.
 
 Instruction timings:
 
-| Cycles | Instructions                                                                                             |
-|-------:|----------------------------------------------------------------------------------------------------------|
-|     64 | `LUI`, `AUIPC`, `ADDI`, `XORI`, `ORI`, `ANDI`, `SUB`, `XOR`, `OR`, `AND`                                 |
-|     72 | `JAL`, `JALR`, `BEQ`, `BNE`, `BLT`, `BGE`, `BLTU`, `BGEU`, `SLTI`, `SLTIU`, `SLLI`, `SLL`, `SLT`, `SLTU` |
-|     80 | `SRLI`, `SRAI`, `SRL`, `SRA`                                                                             |
-|    104 | `SB`                                                                                                     |
-|    112 | `SH`                                                                                                     |
-|    128 | `LB`, `LH`, `LW`, `LBU`, `LHU`, `SW`                                                                     |
+| Cycles | Instructions                                                                                                                                     |
+|-------:|--------------------------------------------------------------------------------------------------------------------------------------------------|
+|     56 | `LUI`, `AUIPC`, `ADDI`, `XORI`, `ORI`, `ANDI`, `ADD`, `SUB`, `XOR`, `OR`, `AND`, `CSRRW`, `CSRRS`, `CSRRC`, `CSRRWI`, `CSRRSI`, `CSRRWI`, `MRET` |
+|     64 | `JAL`, `JALR`, `BEQ`, `BNE`, `BLT`, `BGE`, `BLTU`, `BGEU`, `SLTI`, `SLLI`, `SLL`, `SLT`, `SLTU`                                                  |
+|  64-72 | `SRLI`, `SRAI`, `SRL`, `SRA`, `FENCE`                                                                                                            |
+|     88 | `SB`                                                                                                                                             |
+|     96 | `SH`                                                                                                                                             |
+|    104 | `SW`                                                                                                                                             |
+|    112 | `LB`, `LH`, LW`, `LBU`, `LHU`                                                                                                                    |
 
 Note that if the video device is using the memory bus, the CPU clocks and an instruction will take longer.
+
+Technically, the CPU was supposed to support two custom instructions, `MUL16U` and `MUL16SU` which multiplies the least significant 16-bits of the operands and
+store the 32-bit result (unsigned x unsigned and signed x unsigned, respectively), but a bug in the SERV <-> MDU interaction has made the instructions unusable.
 
 #### Timer device
 
@@ -139,11 +143,10 @@ Color selection:
 The memory device uses the Tiny Tapout QSPI PMOD consiting both of a Flash and two PSRAM chips. To make room for the
 audio PMOD, only one of the two PSRAM chips are used, so that gives you 16 MiB flash and 8 MiB PSRAM.
 
-Both flash and PSRAM are driven with QSPI in a 1-4-4 mode, so instructions are serial while address and data is quad.
+The flash device needs to be set in continouse fast quad read and the PSRAM must be set in QPI mode.
+
+This make every 32-bit fetch take 40 cycles, which with wishbone and register file alignment amount to 48 cycles.
 
 The memory device supports linear bursts over the Wishbone bus, which is used by the video device to fetch the video
 line quickly. The CPU does not burst, however.
 
-The latency from reading 32 bits from either flash or PSRAM is 56 cycles.
-
-When bursting, each additional 32 bits takes 8 cycles.
