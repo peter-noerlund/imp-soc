@@ -23,7 +23,7 @@
   "SYNTH_HIERARCHY_MODE": "flatten",
 
   "//": "Placement",
-  "PL_TARGET_DENSITY_PCT": 84,
+  "PL_TARGET_DENSITY_PCT": 87,
 
   "//": "Global Routing",
   "GRT_ADJUSTMENT": 0.10,
