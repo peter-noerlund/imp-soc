@@ -79,7 +79,7 @@ module input_device
     end
 
     always_ff @ (posedge clk) begin
-        ack <= ~rst & wb_cyc & wb_stb & ~ack;
+        ack <= ~rst & wb_cyc & wb_stb;
     end
 
     wire _unused = &{wb_adr, wb_we, wb_sel, wb_dat, wb_cti, wb_bte};
