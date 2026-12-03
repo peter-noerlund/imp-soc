@@ -569,3 +569,11 @@ def rem(rd: int, rs1: int, rs2: int) -> int:
 
 def remu(rd: int, rs1: int, rs2: int) -> int:
     return _op_r(OP, 7, 0x01, rd, rs1, rs2)
+
+
+def mul16u(rd: int, rs1: int, rs2: int) -> int:
+    return _op_r(OP, 0, 1, rd, rs1, rs2)
+
+
+def mul16su(rd: int, rs1: int, rs2: int) -> int:
+    return _op_r(OP, 1, 1, rd, rs1, rs2)

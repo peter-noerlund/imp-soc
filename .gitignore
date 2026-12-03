@@ -18,3 +18,4 @@ summary.md
 *.elf
 *.fst*
 *.swp
+test/gate_level_netlist.v
