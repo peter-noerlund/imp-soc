@@ -34,7 +34,7 @@ module mul16
 
     assign sum = product + multiplicand;
 
-    assign ext_ready = ready;
+    assign ext_ready = ready & ext_valid;
     assign ext_rd = buffer;
 
     always_ff @ (posedge clk) begin
